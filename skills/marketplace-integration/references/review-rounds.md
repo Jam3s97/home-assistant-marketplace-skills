@@ -154,6 +154,10 @@ reported, grep for every use of that value.
   install things: register with
   `homeassistant.helpers.service.async_register_admin_service`.
 - No magic values that bypass a PIN or code check.
+- Frontend `message` listeners that act on `event.data` without checking
+  `event.source` and `event.origin`.
+- Writing generated YAML into the user's `configuration.yaml` or
+  `ui-lovelace.yaml`. Return it for the user to paste instead.
 - Do not send stored credentials to a host supplied by the caller (a "test
   connection" service).
 - Do not serve captures or media from `config/www/`; that directory is

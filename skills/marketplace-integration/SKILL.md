@@ -232,6 +232,9 @@ you touched and fix or report anything that fails:
 
 - [ ] No blocking I/O on the event loop; nothing new from the "Outdated
       patterns" table in the best-practices reference.
+- [ ] Actions that change configuration are admin-only; a named target that
+      does not exist raises `ServiceValidationError` instead of a fallback;
+      nothing writes the user's YAML files.
 - [ ] Timestamps come from `homeassistant.util.dt` (`dt_util.utcnow()`,
       `dt_util.now()`), not `datetime.now()`, and are timezone-aware.
 - [ ] State attributes and service responses are JSON-serialisable: no
