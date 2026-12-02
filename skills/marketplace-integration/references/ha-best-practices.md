@@ -475,7 +475,14 @@ Live docs: [actions in integrations](https://contributors.home-assistant.io/core
   a reason to rewrite an integration that already has actions.
 - Actions that change configuration or have security implications require
   an admin user: register them with
-  `homeassistant.helpers.service.async_register_admin_service`.
+  `homeassistant.helpers.service.async_register_admin_service`. Names
+  starting `add_`, `create_`, `delete_`, `remove_`, `update_` or `install_`
+  on a plain `hass.services.async_register` are the usual sign it was
+  missed.
+- Fail fast on an explicit target. When the caller names something
+  (`entity_id`, `config_entry_id`, a dashboard path, a file) and it does not
+  exist, raise `ServiceValidationError` with a translated message. Do not
+  quietly fall back to a default, the first entry, or a newly created one.
 
 ## Exceptions and validation
 
@@ -529,7 +536,11 @@ These come up repeatedly in hacs/default reviews.
   (`Store(hass, VERSION, f"{DOMAIN}.something")`), your own domain's
   services, events prefixed with the domain. Do not read another
   integration's stored tokens, write to its registry entries, or edit the
-  user's YAML files (`automations.yaml`, `scripts.yaml`, dashboards).
+  user's YAML files (`configuration.yaml`, `automations.yaml`,
+  `scripts.yaml`, `ui-lovelace.yaml`, YAML dashboards). If the integration
+  generates YAML for the user, return it as action response data
+  (`SupportsResponse.ONLY`) or show it in a repair or notification, and let
+  the user paste it.
 - Use public Home Assistant APIs. Importing private helpers or poking at
   internals breaks on upgrade and is grounds for rejection.
 - WebSocket commands and HTTP views that change things need
@@ -557,6 +568,12 @@ panel in the repository root (`www/`, `dist/`) is never delivered.
 - Escape every value interpolated into HTML: entity names, attributes,
   service data and card configuration (including colours, sizes, icons and
   `id` attributes). Prefer `textContent` or Lit templates over `innerHTML`.
+- A `message` event listener (`window.addEventListener("message", …)`,
+  `onmessage`) accepts input from any frame, including an iframe or a page
+  that opened this one. Return early unless
+  `event.source === window && event.origin === window.location.origin`
+  (or, for an iframe you created, its `contentWindow` and expected origin)
+  before reading `event.data`.
 
 ## Diagnostics, repairs, logging
 

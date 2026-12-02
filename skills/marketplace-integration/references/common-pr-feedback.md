@@ -279,8 +279,10 @@ release.
 - [ ] No blocking I/O; no hardcoded keys; production endpoints; password
       fields masked
 - [ ] Touches only its own entities, devices, storage and resources
-- [ ] Any bundled frontend ships inside the integration and escapes all
-      interpolated values
+- [ ] Any bundled frontend ships inside the integration, escapes all
+      interpolated values and checks the origin of `message` events
+- [ ] Actions that change configuration use `async_register_admin_service`
+      and raise `ServiceValidationError` for a named target that is missing
 - [ ] HACS action (no `ignore`) and hassfest green on the default branch,
       then a release published
 - [ ] PR: personal fork, new branch, one alphabetically placed line,
