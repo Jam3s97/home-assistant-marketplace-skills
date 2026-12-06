@@ -476,9 +476,9 @@ Live docs: [actions in integrations](https://contributors.home-assistant.io/core
 - Actions that change configuration or have security implications require
   an admin user: register them with
   `homeassistant.helpers.service.async_register_admin_service`. Names
-  starting `add_`, `create_`, `delete_`, `remove_`, `update_` or `install_`
-  on a plain `hass.services.async_register` are the usual sign it was
-  missed.
+  starting `add_`, `create_`, `delete_`, `remove_`, `update_`, `install_` or
+  `instantiate_` on a plain `hass.services.async_register` are the usual
+  sign it was missed.
 - Fail fast on an explicit target. When the caller names something
   (`entity_id`, `config_entry_id`, a dashboard path, a file) and it does not
   exist, raise `ServiceValidationError` with a translated message. Do not

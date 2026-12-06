@@ -299,6 +299,73 @@ class PreflightTest(unittest.TestCase):
         )
         self.assert_flags("WARN", "without checking `event.origin`")
 
+    def test_path_method_in_async_function(self) -> None:
+        (self.integ / "store.py").write_text(
+            "async def load(path):\n"
+            "    return path.read_text()\n"
+        )
+        self.assert_flags("WARN", "store.py:2: .read_text() in an async function")
+
+    def test_awaited_async_methods_are_clean(self) -> None:
+        (self.integ / "client.py").write_text(
+            "async def run(client, reader, writer, session):\n"
+            "    await client.unlink()\n"
+            "    data = await reader.read_bytes()\n"
+            "    await writer.write_bytes(data)\n"
+            "    await session.touch()\n"
+        )
+        self.assert_not_flags("in an async function")
+
+    def test_blocking_call_inside_awaited_arguments(self) -> None:
+        (self.integ / "client.py").write_text(
+            "async def run(client, path):\n"
+            "    await client.upload(open(path, 'rb'))\n"
+        )
+        self.assert_flags("WARN", "client.py:2: open() in an async function")
+
+    def test_mutating_action_keyword_argument(self) -> None:
+        (self.integ / "services.py").write_text(
+            "def setup(hass):\n"
+            '    hass.services.async_register(DOMAIN, service="delete_item", service_func=h)\n'
+        )
+        self.assert_flags("WARN", "`delete_item` changes things")
+
+    def test_save_yaml(self) -> None:
+        (self.integ / "dash.py").write_text(
+            "from homeassistant.util.yaml import save_yaml\n"
+            "def save(path, data):\n"
+            "    save_yaml(path, data)\n"
+        )
+        self.assert_flags("WARN", "save_yaml() writes a YAML file")
+
+    def test_safe_dump_with_stream_keyword(self) -> None:
+        (self.integ / "dash.py").write_text(
+            "import yaml\n"
+            "def save(f, data):\n"
+            "    yaml.safe_dump(data, stream=f)\n"
+        )
+        self.assert_flags("WARN", "writes YAML to a file")
+
+    def test_window_onmessage(self) -> None:
+        (self.integ / "panel.js").write_text("window.onmessage = (e) => run(e.data);\n")
+        self.assert_flags("WARN", "without checking `event.origin`")
+
+    def test_bare_message_listener(self) -> None:
+        (self.integ / "panel.js").write_text(
+            "addEventListener('message', (e) => run(e.data));\n"
+        )
+        self.assert_flags("WARN", "without checking `event.origin`")
+
+    def test_socket_and_worker_message_handlers_are_clean(self) -> None:
+        (self.integ / "panel.js").write_text(
+            "ws.onmessage = (e) => run(e.data);\n"
+            "this._ws.addEventListener('message', (e) => run(e.data));\n"
+            "port.addEventListener(\"message\", (e) => run(e.data));\n"
+            "worker.onmessage = (e) => run(e.data);\n"
+            "if (x.onmessage == null) {}\n"
+        )
+        self.assert_not_flags("event.origin")
+
     def test_message_listener_with_origin_check_is_clean(self) -> None:
         (self.integ / "panel.js").write_text(
             "window.addEventListener('message', (e) => {\n"

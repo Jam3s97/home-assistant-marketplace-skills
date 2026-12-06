@@ -132,7 +132,13 @@ CODE_PATTERNS = (
      "f-string in log call; use lazy %s formatting"),
 )
 
-MESSAGE_LISTENER_RE = re.compile(r"""addEventListener\(\s*["'`]message["'`]|\bonmessage\s*=""")
+# A `message` listener on the window: `window.`/`globalThis.`/`self.` or no
+# receiver at all. WebSocket, EventSource, MessagePort and Worker handlers
+# (`ws.onmessage`, `port.addEventListener("message", ...)`) are not matched.
+MESSAGE_LISTENER_RE = re.compile(
+    r"""(?:\b(?:window|globalThis|self)\.|(?<![\w.$]))"""
+    r"""(?:addEventListener\(\s*["'`]message["'`]|onmessage\s*=(?!=))"""
+)
 
 # Calls that block the event loop when made directly in an `async def`.
 BLOCKING_CALLS = {
@@ -433,7 +439,8 @@ def check_extras(root: Path, integ: Path, hacs: dict, manifest: dict) -> None:
             report("WARN", f"{js.relative_to(integ)}: listens for window `message` events "
                            "without checking `event.origin`; ignore messages unless "
                            "event.source === window and event.origin === "
-                           "window.location.origin")
+                           "window.location.origin (for an iframe you created, its "
+                           "contentWindow and expected origin)")
     for path in integ.rglob("*"):
         if path.is_dir() and path.name == "__pycache__" and _tracked(root, path):
             report("WARN", f"{path.relative_to(root)} is committed; remove it and gitignore it")
@@ -538,12 +545,20 @@ def _dotted(node: ast.AST) -> str:
 
 
 def _calls_on_loop(func: ast.AsyncFunctionDef):
-    """Calls made directly in an async function, not in nested sync helpers."""
+    """Calls made directly in an async function, not in nested sync helpers.
+
+    Awaited calls are skipped: the blocking calls looked for are all
+    synchronous, so an awaited `client.unlink()` is some async API instead.
+    """
     stack = list(func.body)
     while stack:
         node = stack.pop()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda,
                              ast.ClassDef)):
+            continue
+        if isinstance(node, ast.Await) and isinstance(node.value, ast.Call):
+            # Still look inside its arguments: `await f(open(path))` blocks.
+            stack.extend(ast.iter_child_nodes(node.value))
             continue
         if isinstance(node, ast.Call):
             yield node
@@ -588,8 +603,10 @@ def scan_ast(rel: Path, text: str) -> None:
         if not isinstance(call, ast.Call):
             continue
         name = _dotted(call.func)
-        if name.endswith("services.async_register") and len(call.args) >= 2:
-            service = _service_name(call.args[1])
+        service_arg = call.args[1] if len(call.args) >= 2 else next(
+            (k.value for k in call.keywords if k.arg == "service"), None)
+        if name.endswith("services.async_register") and service_arg is not None:
+            service = _service_name(service_arg)
             if service.startswith(MUTATING_PREFIXES):
                 report("WARN", f"{rel}:{call.lineno}: action `{service}` changes things "
                                "but is registered with hass.services.async_register; "
