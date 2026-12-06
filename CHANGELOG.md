@@ -3,6 +3,34 @@
 Changes to the skill that users receive. The version is the one in
 `.claude-plugin/plugin.json`; plugin installs only update when it changes.
 
+## [0.4.0] - 2026-12-06
+
+### Added
+
+- Guidance for frontend `message` listeners: ignore messages unless
+  `event.source` and `event.origin` are this window's.
+- Guidance to fail fast when an action names a target (entity, config entry,
+  dashboard, file) that does not exist: raise `ServiceValidationError`
+  instead of falling back to a default.
+- Integrations that generate YAML should return it for the user to paste
+  (action response data, a repair or a notification) rather than write
+  `configuration.yaml` or `ui-lovelace.yaml`.
+- New pre-flight warnings:
+  - file and OS calls (`open()`, `os.path.exists()`, `Path.read_text()`,
+    `shutil`, `subprocess` and similar) made directly in an `async def`.
+    Calls inside a nested sync helper passed to the executor, and awaited
+    calls such as `await client.unlink()`, are not flagged.
+  - actions registered with plain `hass.services.async_register` (positional
+    or `service=` keyword) whose names
+    start `add_`, `create_`, `delete_`, `remove_`, `update_`, `install_` or
+    `instantiate_`, pointing at `async_register_admin_service`.
+  - `yaml.dump` / `save_yaml` writing to a file.
+  - bundled JavaScript that listens for window `message` events with no
+    origin check. WebSocket, `EventSource`, `MessagePort` and `Worker`
+    handlers are not flagged.
+- Pre-flight's note about touching the user's YAML files now also covers
+  `ui-lovelace.yaml`.
+
 ## [0.3.0] - 2026-11-18
 
 ### Added

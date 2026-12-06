@@ -15,6 +15,7 @@ whether the domain collides with a Home Assistant core integration.
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import subprocess
@@ -123,12 +124,40 @@ CODE_PATTERNS = (
     (r"lovelace[^\n]*resources|ResourceStorageCollection", "INFO",
      "writes Lovelace resources; prefer frontend.add_extra_js_url so nothing "
      "is left behind on uninstall"),
-    (r"automations\.yaml|scripts\.yaml|scenes\.yaml|configuration\.yaml", "INFO",
+    (r"automations\.yaml|scripts\.yaml|scenes\.yaml|configuration\.yaml|ui-lovelace\.yaml",
+     "INFO",
      "touches the user's YAML configuration files; integrations should not "
-     "rewrite user config"),
+     "rewrite user config (return a YAML snippet in action response data instead)"),
     (r"_LOGGER\.(info|warning|error)\(f[\"']", "INFO",
      "f-string in log call; use lazy %s formatting"),
 )
+
+# A `message` listener on the window: `window.`/`globalThis.`/`self.` or no
+# receiver at all. WebSocket, EventSource, MessagePort and Worker handlers
+# (`ws.onmessage`, `port.addEventListener("message", ...)`) are not matched.
+MESSAGE_LISTENER_RE = re.compile(
+    r"""(?:\b(?:window|globalThis|self)\.|(?<![\w.$]))"""
+    r"""(?:addEventListener\(\s*["'`]message["'`]|onmessage\s*=(?!=))"""
+)
+
+# Calls that block the event loop when made directly in an `async def`.
+BLOCKING_CALLS = {
+    "open", "os.listdir", "os.scandir", "os.walk", "os.makedirs", "os.mkdir",
+    "os.remove", "os.unlink", "os.rename", "os.stat", "os.path.exists",
+    "os.path.isfile", "os.path.isdir", "os.path.getsize", "os.path.getmtime",
+    "os.path.realpath", "glob.glob", "shutil.copy", "shutil.copyfile",
+    "shutil.copytree", "shutil.rmtree", "shutil.move", "subprocess.run",
+    "subprocess.check_output", "subprocess.call", "subprocess.Popen",
+}
+# Path methods that touch the disk; matched on the attribute name alone.
+BLOCKING_PATH_METHODS = {
+    "read_text", "write_text", "read_bytes", "write_bytes", "is_file", "is_dir",
+    "iterdir", "mkdir", "unlink", "rmdir", "touch",
+}
+# Action names that suggest a configuration change (from the proposal in
+# home-assistant/architecture discussion 1532). A hint, not proof.
+MUTATING_PREFIXES = ("add_", "create_", "delete_", "remove_", "update_", "install_",
+                     "instantiate_")
 
 results: list[tuple[str, str]] = []
 
@@ -405,6 +434,13 @@ def check_extras(root: Path, integ: Path, hacs: dict, manifest: dict) -> None:
         if len(text) < 2_000_000 and re.search(r"innerHTML\s*\+?=\s*[^;]*\$\{", text):
             report("WARN", f"{js.relative_to(integ)}: template values written to innerHTML; "
                            "escape every interpolated value or use textContent")
+        if len(text) < 2_000_000 and MESSAGE_LISTENER_RE.search(text) \
+                and not re.search(r"\.origin\b", text):
+            report("WARN", f"{js.relative_to(integ)}: listens for window `message` events "
+                           "without checking `event.origin`; ignore messages unless "
+                           "event.source === window and event.origin === "
+                           "window.location.origin (for an iframe you created, its "
+                           "contentWindow and expected origin)")
     for path in integ.rglob("*"):
         if path.is_dir() and path.name == "__pycache__" and _tracked(root, path):
             report("WARN", f"{path.relative_to(root)} is committed; remove it and gitignore it")
@@ -496,6 +532,96 @@ def check_repo_files(root: Path) -> None:
         report("ERROR", f"{lic.name} is empty or truncated; it must contain the licence text")
 
 
+def _dotted(node: ast.AST) -> str:
+    """`os.path.exists` for an Attribute chain, `open` for a Name, else ''."""
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        parts.append(node.id)
+        return ".".join(reversed(parts))
+    return ""
+
+
+def _calls_on_loop(func: ast.AsyncFunctionDef):
+    """Calls made directly in an async function, not in nested sync helpers.
+
+    Awaited calls are skipped: the blocking calls looked for are all
+    synchronous, so an awaited `client.unlink()` is some async API instead.
+    """
+    stack = list(func.body)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda,
+                             ast.ClassDef)):
+            continue
+        if isinstance(node, ast.Await) and isinstance(node.value, ast.Call):
+            # Still look inside its arguments: `await f(open(path))` blocks.
+            stack.extend(ast.iter_child_nodes(node.value))
+            continue
+        if isinstance(node, ast.Call):
+            yield node
+        stack.extend(ast.iter_child_nodes(node))
+
+
+def _service_name(node: ast.AST) -> str:
+    """Best guess at an action name: a string, SERVICE_FOO, or Service.FOO."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value.lower()
+    name = node.id if isinstance(node, ast.Name) else (
+        node.attr if isinstance(node, ast.Attribute) else "")
+    name = name.lower()
+    return name[len("service_"):] if name.startswith("service_") else name
+
+
+def scan_ast(rel: Path, text: str) -> None:
+    """Checks that need the syntax tree rather than a regex."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return
+    blocking: list[tuple[int, str]] = []
+    for func in ast.walk(tree):
+        if not isinstance(func, ast.AsyncFunctionDef):
+            continue
+        for call in _calls_on_loop(func):
+            name = _dotted(call.func)
+            if name in BLOCKING_CALLS:
+                blocking.append((call.lineno, f"{name}()"))
+            elif (isinstance(call.func, ast.Attribute)
+                  and call.func.attr in BLOCKING_PATH_METHODS):
+                blocking.append((call.lineno, f".{call.func.attr}()"))
+    if blocking:
+        line, what = min(blocking)
+        more = f" (and {len(blocking) - 1} more)" if len(blocking) > 1 else ""
+        report("WARN", f"{rel}:{line}: {what} in an async function blocks the event "
+                       f"loop{more}; run file and OS calls with "
+                       "`await hass.async_add_executor_job(...)`")
+
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call):
+            continue
+        name = _dotted(call.func)
+        service_arg = call.args[1] if len(call.args) >= 2 else next(
+            (k.value for k in call.keywords if k.arg == "service"), None)
+        if name.endswith("services.async_register") and service_arg is not None:
+            service = _service_name(service_arg)
+            if service.startswith(MUTATING_PREFIXES):
+                report("WARN", f"{rel}:{call.lineno}: action `{service}` changes things "
+                               "but is registered with hass.services.async_register; "
+                               "if it changes configuration or has security impact, use "
+                               "homeassistant.helpers.service.async_register_admin_service")
+        elif name.split(".")[-1] in ("dump", "safe_dump") and name.startswith("yaml") and (
+                len(call.args) >= 2 or any(k.arg == "stream" for k in call.keywords)):
+            report("WARN", f"{rel}:{call.lineno}: writes YAML to a file; never rewrite "
+                           "the user's YAML (configuration.yaml, ui-lovelace.yaml). Return "
+                           "a snippet in action response data for the user to paste")
+        elif name.split(".")[-1] == "save_yaml":
+            report("WARN", f"{rel}:{call.lineno}: save_yaml() writes a YAML file; never "
+                           "rewrite the user's YAML. Return a snippet instead")
+
+
 def scan_code(integ: Path) -> None:
     leftovers = 0
     for path in sorted(integ.rglob("*.py")):
@@ -508,6 +634,7 @@ def scan_code(integ: Path) -> None:
             if match:
                 line = text.count("\n", 0, match.start()) + 1
                 report(level, f"{rel}:{line}: {msg}")
+        scan_ast(rel, text)
     if leftovers:
         report("ERROR", f"{leftovers} file(s) still reference `integration_blueprint`; "
                         "finish renaming the template")

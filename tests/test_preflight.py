@@ -230,6 +230,151 @@ class PreflightTest(unittest.TestCase):
         (self.integ / "card.js").write_text("el.innerHTML = `<b>${name}</b>`;\n")
         self.assert_flags("WARN", "innerHTML")
 
+    def assert_not_flags(self, text: str) -> None:
+        _, out = run(self.root)
+        self.assertNotIn(text, out)
+
+    def test_blocking_io_in_async_function(self) -> None:
+        (self.integ / "store.py").write_text(
+            "import os\n"
+            "async def load(path):\n"
+            "    if os.path.exists(path):\n"
+            "        with open(path) as f:\n"
+            "            return f.read()\n"
+        )
+        self.assert_flags("WARN", "store.py:3: os.path.exists() in an async function")
+        self.assert_flags("WARN", "(and 1 more)")
+
+    def test_blocking_io_in_executor_helper_is_clean(self) -> None:
+        (self.integ / "store.py").write_text(
+            "import os\n"
+            "def _read(path):\n"
+            "    return open(path).read() if os.path.exists(path) else None\n"
+            "async def load(hass, path):\n"
+            "    def _inner():\n"
+            "        return open(path).read()\n"
+            "    await hass.async_add_executor_job(_inner)\n"
+            "    return await hass.async_add_executor_job(_read, path)\n"
+        )
+        self.assert_not_flags("in an async function")
+
+    def test_mutating_action_not_admin(self) -> None:
+        (self.integ / "services.py").write_text(
+            'SERVICE_DELETE_DASHBOARD = "delete_dashboard"\n'
+            "def setup(hass):\n"
+            "    hass.services.async_register(DOMAIN, SERVICE_DELETE_DASHBOARD, h)\n"
+            '    hass.services.async_register(DOMAIN, "create_view", h)\n'
+            '    hass.services.async_register(DOMAIN, "refresh", h)\n'
+        )
+        self.assert_flags("WARN", "`delete_dashboard` changes things")
+        self.assert_flags("WARN", "`create_view` changes things")
+        self.assert_not_flags("`refresh`")
+
+    def test_admin_action_is_clean(self) -> None:
+        (self.integ / "services.py").write_text(
+            "def setup(hass):\n"
+            '    async_register_admin_service(hass, DOMAIN, "delete_dashboard", h)\n'
+        )
+        self.assert_not_flags("changes things")
+
+    def test_yaml_written_to_file(self) -> None:
+        (self.integ / "dash.py").write_text(
+            "import yaml\n"
+            "def save(path, data):\n"
+            '    with open(path, "w") as f:\n'
+            "        yaml.dump(data, f)\n"
+            "def snippet(data):\n"
+            "    return yaml.dump(data)\n"
+        )
+        _, out = run(self.root)
+        self.assertEqual(out.count("writes YAML to a file"), 1, out)
+
+    def test_ui_lovelace_named(self) -> None:
+        (self.integ / "dash.py").write_text('PATH = "ui-lovelace.yaml"\n')
+        self.assert_flags("INFO", "user's YAML configuration files")
+
+    def test_message_listener_without_origin_check(self) -> None:
+        (self.integ / "panel.js").write_text(
+            'window.addEventListener("message", (e) => run(e.data));\n'
+        )
+        self.assert_flags("WARN", "without checking `event.origin`")
+
+    def test_path_method_in_async_function(self) -> None:
+        (self.integ / "store.py").write_text(
+            "async def load(path):\n"
+            "    return path.read_text()\n"
+        )
+        self.assert_flags("WARN", "store.py:2: .read_text() in an async function")
+
+    def test_awaited_async_methods_are_clean(self) -> None:
+        (self.integ / "client.py").write_text(
+            "async def run(client, reader, writer, session):\n"
+            "    await client.unlink()\n"
+            "    data = await reader.read_bytes()\n"
+            "    await writer.write_bytes(data)\n"
+            "    await session.touch()\n"
+        )
+        self.assert_not_flags("in an async function")
+
+    def test_blocking_call_inside_awaited_arguments(self) -> None:
+        (self.integ / "client.py").write_text(
+            "async def run(client, path):\n"
+            "    await client.upload(open(path, 'rb'))\n"
+        )
+        self.assert_flags("WARN", "client.py:2: open() in an async function")
+
+    def test_mutating_action_keyword_argument(self) -> None:
+        (self.integ / "services.py").write_text(
+            "def setup(hass):\n"
+            '    hass.services.async_register(DOMAIN, service="delete_item", service_func=h)\n'
+        )
+        self.assert_flags("WARN", "`delete_item` changes things")
+
+    def test_save_yaml(self) -> None:
+        (self.integ / "dash.py").write_text(
+            "from homeassistant.util.yaml import save_yaml\n"
+            "def save(path, data):\n"
+            "    save_yaml(path, data)\n"
+        )
+        self.assert_flags("WARN", "save_yaml() writes a YAML file")
+
+    def test_safe_dump_with_stream_keyword(self) -> None:
+        (self.integ / "dash.py").write_text(
+            "import yaml\n"
+            "def save(f, data):\n"
+            "    yaml.safe_dump(data, stream=f)\n"
+        )
+        self.assert_flags("WARN", "writes YAML to a file")
+
+    def test_window_onmessage(self) -> None:
+        (self.integ / "panel.js").write_text("window.onmessage = (e) => run(e.data);\n")
+        self.assert_flags("WARN", "without checking `event.origin`")
+
+    def test_bare_message_listener(self) -> None:
+        (self.integ / "panel.js").write_text(
+            "addEventListener('message', (e) => run(e.data));\n"
+        )
+        self.assert_flags("WARN", "without checking `event.origin`")
+
+    def test_socket_and_worker_message_handlers_are_clean(self) -> None:
+        (self.integ / "panel.js").write_text(
+            "ws.onmessage = (e) => run(e.data);\n"
+            "this._ws.addEventListener('message', (e) => run(e.data));\n"
+            "port.addEventListener(\"message\", (e) => run(e.data));\n"
+            "worker.onmessage = (e) => run(e.data);\n"
+            "if (x.onmessage == null) {}\n"
+        )
+        self.assert_not_flags("event.origin")
+
+    def test_message_listener_with_origin_check_is_clean(self) -> None:
+        (self.integ / "panel.js").write_text(
+            "window.addEventListener('message', (e) => {\n"
+            "  if (e.source !== window || e.origin !== window.location.origin) return;\n"
+            "  run(e.data);\n"
+            "});\n"
+        )
+        self.assert_not_flags("event.origin")
+
     def test_root_www(self) -> None:
         (self.root / "www").mkdir()
         (self.root / "www" / "card.js").write_text("// card\n")
