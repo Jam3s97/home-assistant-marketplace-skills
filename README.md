@@ -60,84 +60,60 @@ Please read and test what it produces before you release it.
 
 ## Install
 
-Which way to install depends on where you use Claude. The `/plugin` command
-only exists in the terminal version of Claude Code; elsewhere it replies
-"Plugins aren't available in this environment". The Claude desktop app and
-claude.ai have their own plugin screen in Settings instead.
+Install it as a plugin. How you do that depends on where you use Claude:
 
 | Where you use Claude | How to install |
 | --- | --- |
-| Claude Code in VS Code | [Copy the folder](#by-copying-the-folder) |
-| Claude Code in a terminal | [Copy the folder](#by-copying-the-folder), or [the plugin command](#as-a-plugin-terminal-only) |
-| Claude Code on the web | [Add it to your repository](#for-one-integrations-repository-only) |
-| Claude desktop or claude.ai app | [Add the repository in Settings](#as-a-plugin-claude-desktop-and-claudeai) |
+| Claude Code in a terminal, including VS Code's integrated terminal | [The plugin command](#claude-code-terminal) |
+| Claude Code in the VS Code chat panel | [The plugin screen](#vs-code-chat-panel) |
+| Claude desktop or claude.ai app | [Add the repository in Settings](#claude-desktop-and-claudeai) |
+| Claude Code on the web, or no plugin support | [Without plugins](#without-plugins) |
 
-The skill is not listed in the plugin store inside the Claude apps until you
-add this repository to it; out of the box that store only shows Anthropic's
-own directory.
+The `/plugin` command works in full in a Claude Code terminal session. In the
+VS Code chat panel, typing `/plugin` on its own opens a plugin screen, but the
+typed form (`/plugin install ...`) replies "/plugin isn't available in this
+environment". The skill is not listed in the plugin store inside the Claude
+apps until you add this repository to it; out of the box that store only shows
+Anthropic's own directory.
 
-### By copying the folder
+### Claude Code terminal
 
-Works for the VS Code extension and the terminal. Run these on your own
-computer, in a terminal. In VS Code, open one with
-**Terminal → New Terminal**. This installs it for all your projects, and the
-command is `/marketplace-integration`.
-
-macOS, Linux or WSL:
-
-```bash
-git clone https://github.com/Jam3s97/home-assistant-marketplace-skills
-mkdir -p ~/.claude/skills
-cp -r home-assistant-marketplace-skills/skills/marketplace-integration ~/.claude/skills/
-```
-
-Windows (PowerShell):
-
-```powershell
-git clone https://github.com/Jam3s97/home-assistant-marketplace-skills
-New-Item -ItemType Directory -Force "$HOME\.claude\skills" | Out-Null
-Copy-Item -Recurse home-assistant-marketplace-skills\skills\marketplace-integration "$HOME\.claude\skills\"
-```
-
-### For one integration's repository only
-
-Copy the folder into that repository instead, and commit it:
-
-```bash
-mkdir -p /path/to/your-integration/.claude/skills
-cp -r home-assistant-marketplace-skills/skills/marketplace-integration /path/to/your-integration/.claude/skills/
-```
-
-This is the only route that works for Claude Code on the web: cloud sessions
-see what is in the repository and nothing from your own computer.
-
-### As a plugin (terminal only)
-
-In Claude Code running in a terminal, type:
+In a Claude Code terminal session (in VS Code, open **Terminal → New
+Terminal** and run `claude`), type:
 
 ```
 /plugin install marketplace-skills --marketplace Jam3s97/home-assistant-marketplace-skills
 ```
 
-On Claude Code older than 2.1.275, use two steps instead:
+To get new versions automatically, run `/plugin` in the terminal, go to the
+**Marketplaces** tab, select `home-assistant-marketplace-skills` and choose
+**Turn on auto-update** (it reads **Turn off auto-update** once it is on).
+The VS Code chat panel and the desktop app do not show this option.
 
-```
-/plugin marketplace add Jam3s97/home-assistant-marketplace-skills
-/plugin install marketplace-skills@home-assistant-marketplace-skills
-```
-
-Installed this way, the command is `/marketplace-skills:marketplace-integration`
-(plugin name, then skill name).
-
-To get new versions automatically, run `/plugin`, open **Marketplaces**,
-select `home-assistant-marketplace-skills` and choose **Enable auto-update**.
+![The Marketplaces tab of the terminal /plugin screen, showing the Turn on auto-update option](docs/images/plugin-marketplaces-terminal.png)
 Claude Code then checks for a new version when it starts. This is off by
 default for marketplaces that are not Anthropic's own. To update by hand
 instead, run `/plugin marketplace update home-assistant-marketplace-skills`
 followed by
 `/plugin update marketplace-skills@home-assistant-marketplace-skills`.
 
-### As a plugin (Claude desktop and claude.ai)
+### VS Code chat panel
+
+1. Type `/plugin` on its own, with nothing after it. The **Manage Plugins**
+   window opens.
+2. Open the **Marketplaces** tab, type
+   `Jam3s97/home-assistant-marketplace-skills` into the "GitHub repo, URL, or
+   path" box (the full address
+   `https://github.com/Jam3s97/home-assistant-marketplace-skills` also
+   works) and click **Add**.
+3. Install `marketplace-skills` from the **Plugins** tab.
+
+![The Manage Plugins window on the Marketplaces tab, with the GitHub repo box and Add button](docs/images/plugin-manage-vscode.png)
+
+To update, click the refresh icon next to the marketplace on the
+**Marketplaces** tab, then update the plugin from the **Plugins** tab.
+
+### Claude desktop and claude.ai
 
 1. Open **Settings → Customize → Plugins**.
 2. Click **Add**, and in the **Add marketplace** window choose
@@ -147,30 +123,30 @@ followed by
 4. Add the `marketplace-skills` plugin, which now appears in the list.
 
 The pre-flight script needs code execution to be enabled. If your plan or
-organization does not show the Plugins tab, upload the skill as a zip instead;
-see [Other tools](#other-tools).
+organization does not show the Plugins tab, see [Without plugins](#without-plugins).
 
 ### Check it worked
 
 Start a **new** Claude Code chat (a chat that was already open will not see
-the skill) and type `/marketplace-integration`. It should appear in the command
-list. If it does not: for a plugin install, run `/plugin` and look under
-Installed; for a copied folder, check that this file exists:
-`~/.claude/skills/marketplace-integration/SKILL.md`.
+the skill) and type `/marketplace-skills:marketplace-integration`. It should
+appear in the command list. If it does not, run `/plugin` and look under
+Installed (in the VS Code chat panel, the **Plugins** tab).
 
-### Updating a copied folder
+### Without plugins
 
-```bash
-cd home-assistant-marketplace-skills && git pull
-rm -rf ~/.claude/skills/marketplace-integration
-cp -r skills/marketplace-integration ~/.claude/skills/
-```
+- **One integration's repository, and Claude Code on the web.** Copy the
+  folder into that repository and commit it:
 
-Deleting the old copy first matters: a plain copy leaves behind files that a
-new version removed.
+  ```bash
+  git clone https://github.com/Jam3s97/home-assistant-marketplace-skills
+  mkdir -p /path/to/your-integration/.claude/skills
+  cp -r home-assistant-marketplace-skills/skills/marketplace-integration /path/to/your-integration/.claude/skills/
+  ```
 
-### Other tools
-
+  This is the only route that works for Claude Code on the web: cloud
+  sessions see what is in the repository and nothing from your own computer.
+  The command is then `/marketplace-integration`. To update, delete the copy
+  and copy the new version in, so files a new version removed do not linger.
 - **Claude desktop or claude.ai app, without the Plugins tab:** zip the
   `skills/marketplace-integration` folder and upload it under
   Settings → Customize → Skills. The pre-flight script needs code execution
@@ -186,8 +162,8 @@ type the command or just ask in plain language; the skill loads itself when the
 request is about writing, fixing or reviewing a custom integration, or about
 publishing one through the Marketplace or HACS.
 
-The commands below are for a copied-folder install. If you installed with
-the plugin command, type `/marketplace-skills:marketplace-integration` in place of
+The commands below are written in their short form. Installed as a plugin,
+type `/marketplace-skills:marketplace-integration` in place of
 `/marketplace-integration`.
 
 | You want to | Type | Or just ask |
@@ -247,12 +223,11 @@ The pre-flight script works without Claude. It needs Python 3.10 or later and
 nothing else:
 
 ```bash
-python3 ~/.claude/skills/marketplace-integration/scripts/preflight.py /path/to/your-integration
+python3 skills/marketplace-integration/scripts/preflight.py /path/to/your-integration
 ```
 
-If you installed the plugin, there is no copy at that path; run it from a clone
-of this repository instead
-(`python3 skills/marketplace-integration/scripts/preflight.py /path/to/your-integration`).
+Run it from a clone of this repository. A plugin install keeps its own copy in
+a versioned folder under `~/.claude/plugins/`, which is not a stable path.
 
 It prints `ERROR`, `WARN` and `INFO` lines. Exit code 1 means at least one
 blocking problem was found, so it can be used in CI.
@@ -299,7 +274,7 @@ Each version is listed in [CHANGELOG.md](CHANGELOG.md) and published as a
 [release](https://github.com/Jam3s97/home-assistant-marketplace-skills/releases).
 To be emailed about new versions, click **Watch** on the repository, then
 **Custom** and tick **Releases**. A plugin install can update itself (see
-[As a plugin](#as-a-plugin-terminal-only)); a copied folder or an uploaded
+[Claude Code terminal](#claude-code-terminal)); a copied folder or an uploaded
 zip has to be replaced by hand.
 Issues and pull requests are welcome.
 
